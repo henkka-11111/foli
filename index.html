@@ -16,6 +16,8 @@ button[aria-pressed=true]{background:#1565c0;border-color:#1565c0;color:#fff}
 #bus:empty{display:none}
 #more{white-space:pre-line;font-size:1.2rem}
 small{opacity:.7}
+#weather{white-space:pre-line;font-size:1.4rem;font-weight:700;border-radius:1rem;padding:1rem .5rem;margin-top:1rem;border:3px solid #888}
+#weather:empty{display:none}
 </style>
 </head>
 <body>
@@ -23,8 +25,9 @@ small{opacity:.7}
 <div id="box">Haetaan…</div>
 <div id="bus"></div>
 <div id="more"></div>
+<div id="weather"></div>
 <p><small id="info"></small></p>
-<p><small>Lähde: data.foli.fi (CC BY 4.0)</small></p>
+<p><small>Lähteet: data.foli.fi (CC BY 4.0), sää Open-Meteo.com (CC BY 4.0)</small></p>
 <script>
 const VIEWS = [{stop: "427", walk: 6}, {stop: "D4", walk: 0}];
 let current = 0, run = 0;
@@ -90,6 +93,34 @@ async function update() {
 update();
 setInterval(update, 15000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
+async function weather() {
+  try {
+    const d = await getJson("https://api.open-meteo.com/v1/forecast?latitude=60.45&longitude=22.27" +
+      "&current=temperature_2m,precipitation,snowfall&hourly=precipitation,snowfall,precipitation_probability" +
+      "&forecast_hours=6&timeformat=unixtime&timezone=Europe%2FHelsinki");
+    const c = d.current, h = d.hourly;
+    const kind = (precipitation, snow) => snow > 0 ? "snow" : precipitation >= 0.2 ? "rain" : "";
+    const now = kind(c.precipitation, c.snowfall);
+    let text = (now === "rain" ? "🌧️ Sataa vettä" : now === "snow" ? "🌨️ Sataa lunta" : "🌡️ Nyt poutaa") +
+      ", " + Math.round(c.temperature_2m) + " °C";
+    // Sademäärä koskee ilmoitettua kellonaikaa edeltävää tuntia
+    const i = h.time.findIndex((t, i) => t > Date.now() / 1000 && t - 3600 < Date.now() / 1000 + 5 * 3600 &&
+      kind(h.precipitation[i], h.snowfall[i]) === "rain");
+    if (i >= 0) {
+      const from = new Date(Math.max(h.time[i] - 3600, Date.now() / 1000) * 1000)
+        .toLocaleTimeString("fi-FI", {hour: "2-digit", minute: "2-digit"});
+      text += "\n☂️ Ota sateenvarjo!\nSadetta luvassa noin klo " + from;
+    } else {
+      text += "\nEi vesisadetta seuraavaan 5 tuntiin";
+    }
+    $("weather").textContent = text;
+  } catch (e) {
+    $("weather").textContent = "Säätietoja ei saatu";
+  }
+}
+weather();
+setInterval(weather, 600000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) weather(); });
 </script>
 </body>
 </html>
