@@ -95,12 +95,15 @@ setInterval(update, 15000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
 async function weather() {
   try {
-    const d = await getJson("https://api.open-meteo.com/v1/forecast?latitude=60.45&longitude=22.27" +
-      "&current=temperature_2m,precipitation,snowfall&hourly=precipitation,snowfall,precipitation_probability" +
+    const d = await getJson("https://api.open-meteo.com/v1/forecast?latitude=60.41&longitude=22.21" +
+      "&current=temperature_2m,precipitation,snowfall,weather_code&hourly=precipitation,snowfall,precipitation_probability" +
       "&forecast_hours=6&timeformat=unixtime&timezone=Europe%2FHelsinki");
     const c = d.current, h = d.hourly;
-    const kind = (precipitation, snow) => snow > 0 ? "snow" : precipitation >= 0.2 ? "rain" : "";
-    const now = kind(c.precipitation, c.snowfall);
+    const kind = (precipitation, snow) => snow > 0 ? "snow" : precipitation >= 0.1 ? "rain" : "";
+    // Sääkoodit: 51 alkaen sadetta, 71-77 ja 85-86 lunta
+    const w = c.weather_code;
+    const now = c.snowfall > 0 || (w >= 71 && w <= 77) || w === 85 || w === 86 ? "snow"
+      : c.precipitation > 0 || w >= 51 ? "rain" : "";
     let text = (now === "rain" ? "🌧️ Sataa vettä" : now === "snow" ? "🌨️ Sataa lunta" : "🌡️ Nyt poutaa") +
       ", " + Math.round(c.temperature_2m) + " °C";
     // Sademäärä koskee ilmoitettua kellonaikaa edeltävää tuntia
