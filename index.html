@@ -16,18 +16,31 @@ button[aria-pressed=true]{background:#1565c0;border-color:#1565c0;color:#fff}
 #bus:empty{display:none}
 #more{white-space:pre-line;font-size:1.2rem}
 small{opacity:.7}
+#open{width:100%;font-size:1.1rem;padding:.5rem;margin-top:.5rem}
+dialog{width:min(22rem,90vw);border:2px solid #888;border-radius:1rem;padding:1.2rem}
+dialog::backdrop{background:#000a}
+dialog input{font-size:1.3rem}
+#result{white-space:pre-line;font-size:1.4rem;font-weight:700;margin:1rem 0;line-height:1.7}
 #weather{white-space:pre-line;font-size:1.4rem;font-weight:700;border-radius:1rem;padding:1rem .5rem;margin-top:1rem;border:3px solid #888}
 #weather:empty{display:none}
 </style>
 </head>
 <body>
 <nav><button id="b0">🏙️ Keskustaan</button><button id="b1">🏠 Kotiin</button></nav>
+<button id="open">🕒 Tarkista aika</button>
+<dialog id="check">
+<h3 id="heading"></h3>
+<label>Tänään klo <input type="time" id="time"></label>
+<div id="result"></div>
+<form method="dialog"><button>Sulje</button></form>
+</dialog>
 <div id="box">Haetaan…</div>
 <div id="bus"></div>
 <div id="more"></div>
 <div id="weather"></div>
 <p><small id="info"></small></p>
 <p><small>Lähteet: data.foli.fi (CC BY 4.0), sää Open-Meteo.com (CC BY 4.0)</small></p>
+<p><small>Bussi, versio 3 (29.12.2026)</small></p>
 <script>
 const VIEWS = [{stop: "427", walk: 6}, {stop: "D4", walk: 0}];
 let current = 0, run = 0;
@@ -89,6 +102,65 @@ async function update() {
     if (id === run) show("Tietoja ei saatu", "", e.message);
   }
 }
+// Suunniteltu aikataulu (reaaliaikaiset tiedot kattavat vain lähitunnit)
+const GTFS = "https://data.foli.fi/gtfs/";
+let base = null;
+async function loadBase() {
+  const [routes, dates] = await Promise.all([getJson(GTFS + "routes"), getJson(GTFS + "calendar_dates")]);
+  const ids = routes.filter(r => r.route_short_name === "5A").map(r => r.route_id);
+  const trips = (await Promise.all(ids.map(id => getJson(GTFS + "trips/route/" + encodeURIComponent(id))))).flat();
+  if (!trips.length) throw new Error("linjan 5A vuoroja ei löytynyt");
+  return {trips: new Map(trips.map(t => [t.trip_id, t.service_id])), dates};
+}
+function ymd(date) {
+  return date.getFullYear() + String(date.getMonth() + 1).padStart(2, "0") + String(date.getDate()).padStart(2, "0");
+}
+// Päivän lähdöt minuutteina keskiyöstä, myös eilisen vuorot jotka jatkuvat yön yli
+async function departures(v) {
+  base = base || await loadBase();
+  v.code = v.code || await code(v.stop);
+  v.times = v.times || await getJson(GTFS + "stop_times/stop/" + encodeURIComponent(v.code));
+  const list = [];
+  for (const shift of [0, 1]) {
+    const day = new Date();
+    day.setDate(day.getDate() - shift);
+    const key = ymd(day);
+    for (const s of v.times) {
+      const service = base.trips.get(s.trip_id);
+      if (!(base.dates[service] || []).some(d => d.date === key && d.exception_type !== 2)) continue;
+      const [h, m] = s.departure_time.split(":").map(Number);
+      const minute = h * 60 + m - shift * 1440;
+      if (minute >= 0) list.push(minute);
+    }
+  }
+  return list.sort((a, b) => a - b);
+}
+const hhmm = n => String(Math.floor(n / 60) % 24).padStart(2, "0") + "." + String(n % 60).padStart(2, "0");
+let asked = 0;
+async function check() {
+  const id = ++asked, v = VIEWS[current], value = $("time").value, out = $("result");
+  if (!value) return void (out.textContent = "Valitse kellonaika.");
+  const [h, m] = value.split(":").map(Number), t = h * 60 + m;
+  out.textContent = "Haetaan…";
+  try {
+    const list = await departures(v);
+    if (id !== asked) return;
+    const before = list.filter(x => x < t).pop(), after = list.find(x => x >= t);
+    out.textContent = !list.length ? "Aikataulua ei löytynyt tälle päivälle." :
+      "Edellinen bussi: " + (before === undefined ? "ei ole" : "klo " + hhmm(before)) +
+      "\nSeuraava bussi: " + (after === undefined ? "ei enää tänään" : "klo " + hhmm(after));
+  } catch (e) {
+    if (id === asked) out.textContent = "Aikataulua ei saatu: " + e.message;
+  }
+}
+$("open").onclick = () => {
+  const d = new Date();
+  $("time").value = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  $("heading").textContent = current ? "🏠 Kotiin (kaupungista)" : "🏙️ Keskustaan (kotoa)";
+  check();
+  $("check").showModal();
+};
+$("time").onchange = check;
 [0, 1].forEach(i => $("b" + i).onclick = () => { current = i; show("Haetaan…", "", ""); update(); });
 update();
 setInterval(update, 15000);
